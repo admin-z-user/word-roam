@@ -106,7 +106,7 @@ function selectWordbook(id) {
   const roundCount = Storage.getRoundCount(id);
   document.getElementById('roundInfo').textContent = roundCount > 0 ? `已完成 ${roundCount} 轮` : '';
 
-  updateProgress();
+  refreshProgress();
   renderWords(words);
 }
 
@@ -123,7 +123,7 @@ function toggleMeaning(index) {
   }
 
   updateWordCard(index, word);
-  updateProgress();
+  refreshProgress();
   checkRoundComplete();
 }
 
@@ -136,11 +136,11 @@ function markFamiliar(index) {
   saveWordData(currentWordbook.id, word.word, 'familiarity', word.familiarity);
   countUniqueWord(currentWordbook.id, word.word);
   updateWordCard(index, word);
-  updateProgress();
+  refreshProgress();
 }
 
 // 更新进度
-function updateProgress() {
+function refreshProgress() {
   const { currentWords } = getState();
   const viewed = currentWords.filter(w => w.showMeaning || w.clickCount > 0 || w.familiarity >= 80).length;
   updateProgress(viewed, currentWords.length);
@@ -168,7 +168,7 @@ function resetProgress() {
     w.note = '';
   });
 
-  updateProgress();
+  refreshProgress();
   renderWords(currentWords);
 }
 
