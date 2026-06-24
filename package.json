@@ -1,0 +1,11 @@
+{
+  "name": "english-memory",
+  "version": "1.0.0",
+  "description": "英语单词记忆工具",
+  "scripts": {
+    "build": "node build.js",
+    "dev": "start index.html"
+  },
+  "keywords": ["english", "vocabulary", "learning"],
+  "license": "MIT"
+}
