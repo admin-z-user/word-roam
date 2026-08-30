@@ -4,7 +4,7 @@
 
 无需安装、无需注册、无服务器：一个纯前端开源应用，所有学习数据保存在你自己的浏览器里。
 
-[在线使用](#) <!-- 部署后把这里替换为你的 GitHub Pages 地址，如 https://<用户名>.github.io/word-roam/ -->
+[在线使用](https://admin-z-user.github.io/word-roam/) — 无需安装，打开即学
 
 ## 功能特性
 
