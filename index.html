@@ -44,6 +44,16 @@
       <div class="import-section">
         <button class="btn btn-primary" style="width: 100%;" onclick="showImportPage()">+ 导入词库</button>
       </div>
+
+      <!-- 数据备份 -->
+      <div class="import-section">
+        <div class="section-title">数据备份</div>
+        <div style="display: flex; gap: 10px;">
+          <button class="btn btn-primary" style="flex: 1;" onclick="exportBackup()">导出备份</button>
+          <button class="btn btn-secondary" style="flex: 1;" onclick="document.getElementById('backupInput').click()">导入备份</button>
+        </div>
+        <input type="file" id="backupInput" accept=".json" class="sr-only" onchange="importBackup(event)">
+      </div>
     </div>
 
     <!-- 学习页面 -->

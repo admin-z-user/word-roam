@@ -4,10 +4,12 @@
 
 // 获取词库学习进度
 function getWordbookProgress(wordbookId, words) {
+  const progress = loadProgress(wordbookId);
   let studied = 0;
   words.forEach(w => {
-    const familiarity = getStorageInt(`familiarity_${wordbookId}_${w.word}`, 50);
-    const clickCount = getStorageInt(`clickCount_${wordbookId}_${w.word}`);
+    const entry = progress[w.word] || {};
+    const familiarity = entry.familiarity ?? 50;
+    const clickCount = entry.clickCount ?? 0;
     if (familiarity >= 80 || clickCount > 0) studied++;
   });
   return { studied, total: words.length };
@@ -16,14 +18,14 @@ function getWordbookProgress(wordbookId, words) {
 // 加载词库列表
 function loadWordbooks() {
   const grid = document.getElementById('wordbookGrid');
-  const customWordbooks = getStorageJSON('customWordbooks');
+  const customWordbooks = getCustomWordbooks();
   const allWordbooks = [...builtinWordbooks, ...customWordbooks];
 
   grid.innerHTML = allWordbooks.map(book => {
     const progress = getWordbookProgress(book.id, book.words);
     const percent = progress.total > 0 ? Math.round((progress.studied / progress.total) * 100) : 0;
     const isCustom = book.type === 'custom';
-    const roundCount = getStorageInt(`roundCount_${book.id}`);
+    const roundCount = getRoundCount(book.id);
     return `
     <div class="wordbook-card" onclick="selectWordbook('${book.id}')">
       ${isCustom ? `<button class="delete-btn" onclick="deleteCustomWordbook('${book.id}', event)" title="删除词库">×</button>` : ''}
@@ -44,38 +46,25 @@ function deleteCustomWordbook(id, event) {
   event.stopPropagation();
   if (!confirm('确定要删除这个词库吗？')) return;
 
-  const customWordbooks = getStorageJSON('customWordbooks');
-  const filtered = customWordbooks.filter(b => b.id !== id);
-  localStorage.setItem('customWordbooks', JSON.stringify(filtered));
+  const customWordbooks = getCustomWordbooks();
+  saveCustomWordbooks(customWordbooks.filter(b => b.id !== id));
 
-  // 清除相关学习数据
-  const book = customWordbooks.find(b => b.id === id);
-  if (book) {
-    book.words.forEach(w => {
-      localStorage.removeItem(`familiarity_${id}_${w.word}`);
-      localStorage.removeItem(`clickCount_${id}_${w.word}`);
-      localStorage.removeItem(`note_${id}_${w.word}`);
-    });
-
-    localStorage.removeItem(`wordOrder_${id}`);
-    localStorage.removeItem(`scrollPos_${id}`);
-
-    // 清除 studiedWords 中该词库的条目
-    const studied = getStorageJSON('studiedWords');
-    const wordPrefix = `${id}_`;
-    const filteredStudied = studied.filter(k => !k.startsWith(wordPrefix));
-    if (filteredStudied.length !== studied.length) {
-      localStorage.setItem('studiedWords', JSON.stringify(filteredStudied));
-      localStorage.setItem('totalWords', filteredStudied.length.toString());
-    }
-  }
+  // 清除该词库的学习数据与累计统计条目
+  clearWordbookStudyData(id);
+  const studied = getStorageJSON('wr_studied', {});
+  const wordPrefix = `${id}_`;
+  let changed = false;
+  Object.keys(studied).forEach(k => {
+    if (k.startsWith(wordPrefix)) { delete studied[k]; changed = true; }
+  });
+  if (changed) setStorageJSON('wr_studied', studied);
 
   loadWordbooks();
 }
 
 // 选择词库
 function selectWordbook(id) {
-  const customWordbooks = getStorageJSON('customWordbooks');
+  const customWordbooks = getCustomWordbooks();
   const allWordbooks = [...builtinWordbooks, ...customWordbooks];
   const wordbook = allWordbooks.find(b => b.id === id);
 
@@ -91,8 +80,7 @@ function selectWordbook(id) {
   }));
 
   // 检查是否完成过一轮，如果是则排序并清空标记
-  const roundComplete = localStorage.getItem(`roundComplete_${id}`);
-  if (roundComplete === 'true') {
+  if (isRoundComplete(id)) {
     // 按熟悉度排序（不熟悉的优先）
     currentWords.sort((a, b) => a.familiarity - b.familiarity);
 
@@ -100,15 +88,15 @@ function selectWordbook(id) {
     currentWords.forEach(w => {
       w.clickCount = 0;
       w.showMeaning = false;
-      localStorage.removeItem(`clickCount_${id}_${w.word}`);
+      setWordEntry(id, w.word, { clickCount: 0 });
     });
 
     // 清除完成标记
-    localStorage.removeItem(`roundComplete_${id}`);
+    clearRoundComplete(id);
     saveWordOrder(id);
   } else {
     // 恢复上次保存的排序
-    const savedOrder = getStorageJSON(`wordOrder_${id}`);
+    const savedOrder = getSavedOrder(id);
     if (savedOrder.length === currentWords.length) {
       const orderMap = {};
       currentWords.forEach(w => { orderMap[w.word] = w; });
@@ -123,13 +111,13 @@ function selectWordbook(id) {
   document.getElementById('searchInput').value = '';
 
   // 显示轮数
-  const roundCount = getStorageInt(`roundCount_${id}`);
+  const roundCount = getRoundCount(id);
   document.getElementById('roundInfo').textContent = roundCount > 0 ? `已完成 ${roundCount} 轮` : '';
   updateProgress();
   renderWords();
 
   // 恢复滚动位置
-  const savedScroll = getStorageInt(`scrollPos_${id}`);
+  const savedScroll = getScrollPos(id);
   if (savedScroll > 0) {
     const wordList = document.getElementById('wordList');
     wordList.scrollTop = savedScroll;
@@ -208,7 +196,7 @@ function importFromFile(btn) {
 
 // 保存自定义词库
 function saveCustomWordbook(name, words) {
-  const customWordbooks = getStorageJSON('customWordbooks');
+  const customWordbooks = getCustomWordbooks();
   const id = 'custom_' + Date.now();
 
   customWordbooks.push({
@@ -219,7 +207,7 @@ function saveCustomWordbook(name, words) {
     words
   });
 
-  localStorage.setItem('customWordbooks', JSON.stringify(customWordbooks));
+  saveCustomWordbooks(customWordbooks);
   showToast('词库创建成功！');
   loadWordbooks();
 

@@ -68,15 +68,15 @@ function filterWords() {
 
 // 检查是否完成一轮学习
 function checkRoundComplete() {
-  const roundAlreadyComplete = localStorage.getItem(`roundComplete_${currentWordbook.id}`) === 'true';
+  const id = currentWordbook.id;
   const viewedCount = currentWords.filter(w => w.showMeaning || w.clickCount > 0 || w.familiarity >= 80).length;
 
-  if (viewedCount === currentWords.length && currentWords.length > 0 && !roundAlreadyComplete) {
-    localStorage.setItem(`roundComplete_${currentWordbook.id}`, 'true');
+  if (viewedCount === currentWords.length && currentWords.length > 0 && !isRoundComplete(id)) {
+    setRoundComplete(id);
 
     // 累计轮数
-    const roundCount = getStorageInt(`roundCount_${currentWordbook.id}`) + 1;
-    localStorage.setItem(`roundCount_${currentWordbook.id}`, roundCount.toString());
+    const roundCount = getRoundCount(id) + 1;
+    setRoundCount(id, roundCount);
 
     // 显示完成提示
     showToast(`🎉 恭喜完成第 ${roundCount} 轮学习！`);
@@ -150,7 +150,6 @@ function toggleMeaning(index) {
 // 标记为熟悉（认识）- 再点一次取消
 function markFamiliar(index, event) {
   const word = currentWords[index];
-  const familiarityKey = `familiarity_${currentWordbook.id}_${word.word}`;
 
   // 切换状态：已熟悉 → 变回默认，未熟悉 → 变成熟悉
   if (word.familiarity >= 80) {
@@ -159,7 +158,7 @@ function markFamiliar(index, event) {
     word.familiarity = 100; // 变成熟悉
   }
 
-  localStorage.setItem(familiarityKey, word.familiarity.toString());
+  setFamiliarity(currentWordbook.id, word.word, word.familiarity);
   countUniqueWord(currentWordbook.id, word.word);
   updateWordCard(index);
   updateProgress();
@@ -176,18 +175,14 @@ function resetProgress() {
   if (!confirm('确定要重置所有学习进度吗？')) return;
 
   const id = currentWordbook.id;
+  clearWordbookStudyData(id);
   currentWords.forEach(w => {
-    localStorage.removeItem(`familiarity_${id}_${w.word}`);
-    localStorage.removeItem(`clickCount_${id}_${w.word}`);
-    localStorage.removeItem(`note_${id}_${w.word}`);
     w.familiarity = 50;
     w.clickCount = 0;
     w.showMeaning = false;
     w.note = '';
   });
 
-  localStorage.removeItem(`wordOrder_${id}`);
-  localStorage.removeItem(`scrollPos_${id}`);
   updateProgress();
   renderWords();
 }

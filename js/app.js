@@ -31,7 +31,7 @@ function goBack() {
   // 保存滚动位置和单词排序
   if (currentWordbook) {
     const wordList = document.getElementById('wordList');
-    localStorage.setItem(`scrollPos_${currentWordbook.id}`, wordList.scrollTop.toString());
+    saveScrollPos(currentWordbook.id, wordList.scrollTop);
     saveWordOrder(currentWordbook.id);
   }
 
@@ -47,6 +47,7 @@ function goBack() {
 
 // 初始化
 function init() {
+  migrateLegacyData();
   loadWordbooks();
   loadStats();
 }
