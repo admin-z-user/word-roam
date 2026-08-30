@@ -116,10 +116,14 @@ function selectWordbook(id) {
   updateProgress();
   renderWords();
 
-  // 恢复滚动位置
+  // 恢复滚动位置（分批渲染下先加载到覆盖位置的内容）
   const savedScroll = getScrollPos(id);
   if (savedScroll > 0) {
     const wordList = document.getElementById('wordList');
+    let guard = 0;
+    while (wordList.scrollHeight < savedScroll && filteredWordsCache.length > renderedCount && guard++ < 60) {
+      loadMoreWords();
+    }
     wordList.scrollTop = savedScroll;
   }
 }

@@ -21,19 +21,24 @@ function getCardColor(familiarity) {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-// 渲染单词列表（保持当前顺序）
-function renderWords() {
-  const list = document.getElementById('wordList');
+// 渲染单词列表（分批渲染：词库可达数千词，一次性全部渲染会卡顿）
+const RENDER_BATCH_SIZE = 300;
+let filteredWordsCache = []; // 过滤后的完整列表
+let renderedCount = 0;       // 当前已渲染的条数
+
+function getFilteredWords() {
   const searchTerm = (document.getElementById('searchInput')?.value || '').toLowerCase().trim();
+  const mapped = currentWords.map((w, i) => ({ ...w, originalIndex: i }));
+  if (!searchTerm) return mapped;
+  return mapped.filter(w =>
+    w.word.toLowerCase().includes(searchTerm) || w.meaning.toLowerCase().includes(searchTerm));
+}
 
-  const filteredWords = searchTerm
-    ? currentWords.map((w, i) => ({ ...w, originalIndex: i }))
-        .filter(w => w.word.toLowerCase().includes(searchTerm) || w.meaning.toLowerCase().includes(searchTerm))
-    : currentWords.map((w, i) => ({ ...w, originalIndex: i }));
-
-  list.innerHTML = filteredWords.map(w => `
-    <div class="word-item ${w.showMeaning || w.clickCount > 0 || w.familiarity >= 80 ? 'viewed' : ''}" style="background-color: ${getCardColor(w.familiarity)}" data-index="${w.originalIndex}">
-      ${w.showMeaning || w.clickCount > 0 || w.familiarity >= 80 ? '<div class="viewed-badge">已学</div>' : ''}
+function wordCardHTML(w) {
+  const viewed = w.showMeaning || w.clickCount > 0 || w.familiarity >= 80;
+  return `
+    <div class="word-item ${viewed ? 'viewed' : ''}" style="background-color: ${getCardColor(w.familiarity)}" data-index="${w.originalIndex}">
+      ${viewed ? '<div class="viewed-badge">已学</div>' : ''}
       <div class="word-main">
         <div class="word-left">
           <div class="word-text">${w.word}</div>
@@ -55,7 +60,31 @@ function renderWords() {
         </div>
       ` : ''}
     </div>
-  `).join('');
+  `;
+}
+
+// 渲染当前批次的卡片（含"显示更多"入口）
+function renderWordListPortion() {
+  const list = document.getElementById('wordList');
+  const shown = filteredWordsCache.slice(0, renderedCount);
+  const remaining = filteredWordsCache.length - shown.length;
+  list.innerHTML = shown.map(wordCardHTML).join('') +
+    (remaining > 0
+      ? `<button class="btn btn-secondary load-more-btn" style="width: 100%; margin-top: 4px;" onclick="loadMoreWords()">显示更多（剩余 ${remaining} 个）</button>`
+      : '');
+}
+
+// 加载更多
+function loadMoreWords() {
+  renderedCount = Math.min(renderedCount + RENDER_BATCH_SIZE, filteredWordsCache.length);
+  renderWordListPortion();
+}
+
+// 渲染单词列表（保持当前顺序）
+function renderWords() {
+  filteredWordsCache = getFilteredWords();
+  renderedCount = Math.min(RENDER_BATCH_SIZE, filteredWordsCache.length);
+  renderWordListPortion();
 
   // 检查是否完成一轮学习
   checkRoundComplete();

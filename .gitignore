@@ -1,0 +1,9 @@
+# 本地工具缓存（ECDICT 源数据，约 66MB，不入库）
+tools/cache/
+
+# ZCode 工作区元数据
+.zcode/
+
+# 系统文件
+Thumbs.db
+.DS_Store
