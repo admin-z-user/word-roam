@@ -4,90 +4,68 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-英语单词记忆工具 - 浏览式学习，通过颜色深浅标记熟悉度。单文件 HTML 应用，无需构建和服务器，所有数据存储在 localStorage。
+词漫游 word-roam —— 浏览式英语单词记忆工具，通过颜色深浅标记熟悉度。纯前端应用（原生 HTML/CSS/JS，零依赖、无构建、无框架），可双击 index.html 本地运行，也可静态托管到 GitHub Pages。所有数据存储在 localStorage。
 
-## 运行方式
+## 运行与验证
 
 ```bash
-start index.html  # Windows
-open index.html   # macOS
+python -m http.server 8642   # 本地预览（浏览器自动化验证时用）
+start index.html             # Windows 直接打开
 ```
 
-## 核心架构（index.html）
+修改后必须在浏览器实测核心流程：选词库 → 点击单词 → ✓ 标记 → 注释 → 搜索 → 返回 → 刷新后进度保持。
 
-**页面结构**：主页 → 子页面切换（学习页面 / 导入页面），通过 `display` 切换实现 SPA 导航。
+## 文件结构与加载顺序
 
-**数据流**：
-1. `builtinWordbooks` 数组定义内置词库（当前仅四级，7 个测试单词）
-2. `currentWords` 数组保存当前学习的单词（含熟悉度、点击次数、注释）
-3. 用户操作 → 更新 `currentWords` → `renderWords()` 重新渲染
-4. 学习进度保存到 localStorage
+index.html 按「词库数据 → 存储 → 主页 → 学习页 → 发音 → 入口」顺序用普通 `<script>` 引入（不用 ES Modules，以兼容 file:// 双击打开）：
 
-**关键函数**：
-- `selectWordbook(id)` - 选择词库，检查轮次完成状态，自动排序并重置已学标记
-- `toggleMeaning(index)` - 点击单词显示/隐藏中文，熟悉度 -2
-- `markFamiliar(index)` - ✓ 按钮切换熟悉度（50 ↔ 100）
-- `renderWords()` - 渲染单词列表（事件委托 + 搜索筛选）
-- `checkRoundComplete()` - 检测一轮完成（含 ✓ 标记），触发 toast + 轮数累计
-- `goBack()` - 返回主页，刷新词库进度和统计
+- `data/wordbooks.js` — `const builtinWordbooks = []` 注册表；各词库文件（gaokao/cet4/cet6/kaoyan/ielts/toefl.js）通过 `builtinWordbooks.push(...)` 注册，由 `tools/build-wordbooks.py` 从 ECDICT 生成，勿手动编辑
+- `js/storage.js` — 数据层：所有 localStorage 读写集中于此；带 `wr_` 前缀；聚合存储 + 进程内缓存 `progressCache`；备份导出/导入；`migrateLegacyData()` 一次性迁移 v1 旧数据
+- `js/wordbook.js` — 主页：词库卡片列表、进度条、自定义词库导入/删除、`selectWordbook()`
+- `js/study.js` — 学习页：`renderWords()`（分批渲染，RENDER_BATCH_SIZE=300 + "显示更多"）、`toggleMeaning()`、`markFamiliar()`、`checkRoundComplete()`、`resetProgress()`
+- `js/speech.js` — `playAudio()` 用 Web Speech API（speechSynthesis，en-US）
+- `js/app.js` — 全局状态 `currentWordbook/currentWords/selectedFile`、页面切换 `goBack()`、事件委托、`init()`（先跑迁移）
 
-**熟悉度算法**：
-- 初始值：50
-- 每次点击显示中文：-2（最低 0）
-- ✓ 按钮：设为 100（熟悉）或 50（取消）
-- 颜色：红(0) → 白(50) → 绿(100)，基于 `getCardColor(familiarity)`
+跨文件共享的是顶层 `let/const` 全局词法绑定（非 window 属性），函数均在运行时被调用，加载顺序不影响。
 
-**一轮学习机制**：
-- 判定条件：`showMeaning || clickCount > 0 || familiarity >= 80`
-- 完成后：设置 `roundComplete_${id}`，累计 `roundCount_${id}`，弹出 toast
-- 下次打开：按熟悉度排序（不熟优先）+ 清空已学标记 + 保留熟悉度颜色
-
-**单词卡片布局**：
-- 左侧：英文单词（flex:1）
-- 中间：注释输入框（140px，始终可见）
-- 右侧：操作按钮（发音 + ✓）
-
-## localStorage 存储结构
+## localStorage 存储结构（v2，键名均带 wr_ 前缀）
 
 ```
-wordData_${wordbookId}               # 按词库存储的单词数据 JSON：{word: {familiarity, clickCount, note}}
-roundComplete_${wordbookId}          # 是否完成一轮
-roundCount_${wordbookId}             # 累计轮数
-todayWords_${date}                   # 今日学习单词数
-totalWords                           # 累计唯一单词数
-lastStudyDate                        # 最后学习日期
-streak                               # 连续天数
-studiedWords                         # 已学单词 key 数组（去重）
-customWordbooks                      # 自定义词库 JSON 数组
+wr_progress_${wordbookId}       { [word]: { familiarity, clickCount, note } }  按词库聚合
+wr_order_${wordbookId}          [word, ...] 当前排序
+wr_scroll_${wordbookId}         number 滚动位置
+wr_round_complete_${wordbookId} 'true' 本轮完成标记
+wr_rounds_${wordbookId}         number 累计轮数
+wr_custom_wordbooks             [词库对象] 自定义词库
+wr_studied                      { ['${id}_${word}': true] } 累计学过去重
+wr_today_${date}                number 今日学习数
+wr_today_set_${date}            [key, ...] 今日去重集合
+wr_streak / wr_last_date        连续天数 / 最后学习日期
+wr_migrated                     'v2' 迁移标记
 ```
 
-## 词库数据格式
+## 核心机制
 
-```javascript
-{
-  id: 'cet4',
-  name: '四级核心词汇',
-  description: 'CET-4 核心词汇精选',
-  type: 'built-in',  // 或 'custom'
-  words: [
-    { word: "abandon", phonetic: "əˈbændən", meaning: "放弃；抛弃" },
-  ]
-}
+**熟悉度算法**（保持不变，勿随意改动）：
+- 初始 50；点击显示中文 -2（最低 0）；✓ 按钮 100 ↔ 50 切换
+- 颜色 `getCardColor()`：红(0) → 白(50) → 绿(100) 连续渐变
+- 已学判定：`showMeaning || clickCount > 0 || familiarity >= 80`
+
+**一轮学习**：所有词满足已学判定 → `setRoundComplete` + 轮数 +1 + toast；再次进入词库时按熟悉度升序排序（不熟优先）、清空 clickCount/showMeaning、保留熟悉度颜色。
+
+**分批渲染**：词库最大 3500 词，`renderWords()` 只渲染前 300 条过滤结果，"显示更多"按钮调用 `loadMoreWords()`；搜索/重排会重置批次；恢复滚动位置时需循环加载到覆盖保存位置。
+
+**已知行为（原版如此，非 bug）**：仅用 ✓ 标记（从未点击查看释义）的词不会计入 `wr_studied`，因此"累计单词"统计不含它们。
+
+## 词库数据再生成
+
+```bash
+curl -L -o tools/cache/ecdict.csv https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv
+python tools/build-wordbooks.py   # 输出 data/*.js；bnc/frq 为 0 或缺失视为无词频（排末尾）
 ```
 
-## 已完成功能
+## 约定
 
-- 浏览式学习（点击显示中文 + 注释）
-- 颜色标记熟悉度（红→白→绿渐变）
-- ✓ 按钮标记认识（可切换）
-- 已学标识（左边框 + 右上角标签）
-- 完成一轮后自动排序 + toast 提示 + 轮数累计
-- 手动重新排序（带确认）
-- 词库卡片进度条 + 轮数显示
-- 自定义词库导入（txt/csv）+ 删除
-- 搜索单词或释义
-- 单词注释（常驻显示，自动保存）
-- 学习统计（今日/累计/连续天数）
-- 页面切换动画（slideIn）
-- 响应式布局（768px 断点）
-- 可访问性（aria-label、sr-only、aria-live）
+- 中文界面；提交信息用中文 conventional 风格（feat:/fix:/refactor:）
+- 改动保持"零依赖、无构建"；新增数据文件记得在 index.html 中按顺序引入
+- 重要行为变更拆小步提交，每步浏览器验证

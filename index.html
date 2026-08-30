@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>单词记忆 - 浏览式学习</title>
+  <title>词漫游 word-roam - 浏览式背单词</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -12,8 +12,8 @@
     <div id="mainPage">
       <!-- 头部 -->
       <div class="header">
-        <h1>单词记忆</h1>
-        <p>浏览式学习 · 点击显示中文 · 颜色标记熟悉度</p>
+        <h1>词漫游</h1>
+        <p>word-roam · 浏览式背单词 · 点击显示中文 · 颜色标记熟悉度</p>
       </div>
 
       <!-- 统计卡片 -->
@@ -102,6 +102,11 @@
       <button class="btn btn-primary" style="width: 100%;" onclick="importFromFile(this)">导入词库</button>
     </div>
   </div>
+
+  <!-- 页脚 -->
+  <footer class="footer">
+    词漫游 word-roam · 开源 · MIT License · 数据仅保存在你的浏览器本地
+  </footer>
 
   <!-- 按依赖顺序加载：词库数据 → 存储 → 主页 → 学习页 → 发音 → 入口 -->
   <script src="data/wordbooks.js"></script>
