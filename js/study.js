@@ -28,35 +28,40 @@ let renderedCount = 0;       // 当前已渲染的条数
 
 function getFilteredWords() {
   const searchTerm = (document.getElementById('searchInput')?.value || '').toLowerCase().trim();
-  const mapped = currentWords.map((w, i) => ({ ...w, originalIndex: i }));
-  if (!searchTerm) return mapped;
-  return mapped.filter(w =>
-    w.word.toLowerCase().includes(searchTerm) || w.meaning.toLowerCase().includes(searchTerm));
+  return currentWords.map((w, i) => i).filter(i => {
+    const w = currentWords[i];
+    return !searchTerm || w.word.toLowerCase().includes(searchTerm) || w.meaning.toLowerCase().includes(searchTerm);
+  });
 }
 
-function wordCardHTML(w) {
-  const viewed = w.showMeaning || w.clickCount > 0 || w.familiarity >= 80;
+function isStudied(w) {
+  return w.showMeaning || w.clickCount > 0 || w.familiarity >= 80;
+}
+
+function wordCardHTML(index) {
+  const w = currentWords[index];
+  const viewed = isStudied(w);
   return `
-    <div class="word-item ${viewed ? 'viewed' : ''}" style="background-color: ${getCardColor(w.familiarity)}" data-index="${w.originalIndex}">
+    <div class="word-item ${viewed ? 'viewed' : ''}" style="background-color: ${getCardColor(w.familiarity)}" data-index="${index}">
       ${viewed ? '<div class="viewed-badge">已学</div>' : ''}
       <div class="word-main">
         <div class="word-left">
-          <div class="word-text">${w.word}</div>
+          <div class="word-text">${escapeHTML(w.word)}</div>
           <div class="note-area">
-            <textarea class="note-input" placeholder="注释..." data-index="${w.originalIndex}" oninput="debouncedSaveNote(${w.originalIndex}, this.value)">${w.note}</textarea>
+            <textarea class="note-input" placeholder="注释..." data-index="${index}" oninput="saveNote(${index}, this.value)">${escapeHTML(w.note)}</textarea>
           </div>
         </div>
         <div class="word-actions">
-          <button class="action-btn audio-btn" data-word="${w.word}" aria-label="播放发音">🔊</button>
-          <button class="action-btn ${w.familiarity >= 80 ? 'marked' : ''} mark-btn" data-index="${w.originalIndex}" aria-label="标记认识">
+          <button class="action-btn audio-btn" data-word="${escapeHTML(w.word)}" aria-label="播放发音">🔊</button>
+          <button class="action-btn ${w.familiarity >= 80 ? 'marked' : ''} mark-btn" data-index="${index}" aria-label="标记认识">
             ✓
           </button>
         </div>
       </div>
       ${w.showMeaning ? `
         <div class="word-meaning">
-          <span class="phonetic">${w.phonetic}</span>
-          <span class="meaning">${w.meaning}</span>
+          <span class="phonetic">${escapeHTML(w.phonetic)}</span>
+          <span class="meaning">${escapeHTML(w.meaning)}</span>
         </div>
       ` : ''}
     </div>
@@ -64,20 +69,23 @@ function wordCardHTML(w) {
 }
 
 // 渲染当前批次的卡片（含"显示更多"入口）
-function renderWordListPortion() {
+function renderWordListPortion(start = 0) {
   const list = document.getElementById('wordList');
-  const shown = filteredWordsCache.slice(0, renderedCount);
-  const remaining = filteredWordsCache.length - shown.length;
-  list.innerHTML = shown.map(wordCardHTML).join('') +
+  if (start === 0) list.replaceChildren();
+  else list.querySelector('.load-more-btn')?.remove();
+  const shown = filteredWordsCache.slice(start, renderedCount);
+  const remaining = filteredWordsCache.length - renderedCount;
+  list.insertAdjacentHTML('beforeend', shown.map(wordCardHTML).join('') +
     (remaining > 0
       ? `<button class="btn btn-secondary load-more-btn" style="width: 100%; margin-top: 4px;" onclick="loadMoreWords()">显示更多（剩余 ${remaining} 个）</button>`
-      : '');
+      : ''));
 }
 
 // 加载更多
 function loadMoreWords() {
+  const start = renderedCount;
   renderedCount = Math.min(renderedCount + RENDER_BATCH_SIZE, filteredWordsCache.length);
-  renderWordListPortion();
+  renderWordListPortion(start);
 }
 
 // 渲染单词列表（保持当前顺序）
@@ -86,8 +94,6 @@ function renderWords() {
   renderedCount = Math.min(RENDER_BATCH_SIZE, filteredWordsCache.length);
   renderWordListPortion();
 
-  // 检查是否完成一轮学习
-  checkRoundComplete();
 }
 
 // 筛选单词
@@ -98,9 +104,7 @@ function filterWords() {
 // 检查是否完成一轮学习
 function checkRoundComplete() {
   const id = currentWordbook.id;
-  const viewedCount = currentWords.filter(w => w.showMeaning || w.clickCount > 0 || w.familiarity >= 80).length;
-
-  if (viewedCount === currentWords.length && currentWords.length > 0 && !isRoundComplete(id)) {
+  if (currentWords.every(isStudied) && !isRoundComplete(id)) {
     setRoundComplete(id);
 
     // 累计轮数
@@ -108,7 +112,8 @@ function checkRoundComplete() {
     setRoundCount(id, roundCount);
 
     // 显示完成提示
-    showToast(`🎉 恭喜完成第 ${roundCount} 轮学习！`);
+    document.getElementById('roundInfo').textContent = `已完成 ${roundCount} 轮`;
+    showToast(`恭喜完成第 ${roundCount} 轮学习！`);
   }
 }
 
@@ -152,7 +157,7 @@ function updateWordCard(index) {
   if (word.showMeaning && !meaningEl) {
     meaningEl = document.createElement('div');
     meaningEl.className = 'word-meaning';
-    meaningEl.innerHTML = `<span class="phonetic">${word.phonetic}</span><span class="meaning">${word.meaning}</span>`;
+    meaningEl.innerHTML = `<span class="phonetic">${escapeHTML(word.phonetic)}</span><span class="meaning">${escapeHTML(word.meaning)}</span>`;
     card.appendChild(meaningEl);
   } else if (!word.showMeaning && meaningEl) {
     meaningEl.remove();
@@ -162,23 +167,25 @@ function updateWordCard(index) {
 // 切换显示中文
 function toggleMeaning(index) {
   const word = currentWords[index];
+  const wasStudied = isStudied(word);
   word.showMeaning = !word.showMeaning;
 
   // 每次点击显示中文都减少熟悉度
   if (word.showMeaning) {
-    word.familiarity = updateFamiliarity(currentWordbook.id, word.word, true);
+    word.familiarity = updateFamiliarity(currentWordbook.id, word.word);
     word.clickCount++;
     countUniqueWord(currentWordbook.id, word.word);
   }
 
   updateWordCard(index);
   updateProgress();
-  checkRoundComplete();
+  if (!wasStudied) checkRoundComplete();
 }
 
 // 标记为熟悉（认识）- 再点一次取消
 function markFamiliar(index, event) {
   const word = currentWords[index];
+  const wasStudied = isStudied(word);
 
   // 切换状态：已熟悉 → 变回默认，未熟悉 → 变成熟悉
   if (word.familiarity >= 80) {
@@ -188,14 +195,15 @@ function markFamiliar(index, event) {
   }
 
   setFamiliarity(currentWordbook.id, word.word, word.familiarity);
-  countUniqueWord(currentWordbook.id, word.word);
+  if (word.familiarity >= 80) countUniqueWord(currentWordbook.id, word.word);
   updateWordCard(index);
   updateProgress();
+  if (!wasStudied) checkRoundComplete();
 }
 
 // 更新进度
 function updateProgress() {
-  const viewed = currentWords.filter(w => w.showMeaning || w.clickCount > 0 || w.familiarity >= 80).length;
+  const viewed = currentWords.filter(isStudied).length;
   document.getElementById('learningProgress').textContent = `${viewed}/${currentWords.length}`;
 }
 

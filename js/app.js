@@ -7,6 +7,13 @@ let currentWordbook = null;
 let currentWords = [];
 let selectedFile = null;
 
+// 自定义词库和笔记始终作为纯文本显示。
+function escapeHTML(value) {
+  const node = document.createElement('span');
+  node.textContent = value;
+  return node.innerHTML.replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}
+
 // 显示提示
 function showToast(message) {
   const existing = document.querySelector('.toast');

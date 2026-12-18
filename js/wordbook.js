@@ -29,7 +29,7 @@ function loadWordbooks() {
     return `
     <div class="wordbook-card" onclick="selectWordbook('${book.id}')">
       ${isCustom ? `<button class="delete-btn" onclick="deleteCustomWordbook('${book.id}', event)" title="删除词库">×</button>` : ''}
-      <div class="wordbook-name">${book.name}</div>
+      <div class="wordbook-name">${escapeHTML(book.name)}</div>
       <div class="wordbook-count">${book.words.length}个单词${roundCount > 0 ? ` · 已完成${roundCount}轮` : ''}</div>
       <div class="wordbook-progress">
         <div class="progress-bar">
@@ -60,6 +60,7 @@ function deleteCustomWordbook(id, event) {
   if (changed) setStorageJSON('wr_studied', studied);
 
   loadWordbooks();
+  loadStats();
 }
 
 // 选择词库
@@ -71,6 +72,8 @@ function selectWordbook(id) {
   if (!wordbook) return;
 
   currentWordbook = wordbook;
+  const newRound = isRoundComplete(id);
+  if (newRound) startNextRound(id);
   currentWords = wordbook.words.map(w => ({
     ...w,
     familiarity: getFamiliarity(id, w.word),
@@ -80,27 +83,19 @@ function selectWordbook(id) {
   }));
 
   // 检查是否完成过一轮，如果是则排序并清空标记
-  if (isRoundComplete(id)) {
+  if (newRound) {
     // 按熟悉度排序（不熟悉的优先）
     currentWords.sort((a, b) => a.familiarity - b.familiarity);
 
-    // 清空已学标记（保留熟悉度颜色）
-    currentWords.forEach(w => {
-      w.clickCount = 0;
-      w.showMeaning = false;
-      setWordEntry(id, w.word, { clickCount: 0 });
-    });
-
-    // 清除完成标记
-    clearRoundComplete(id);
     saveWordOrder(id);
   } else {
     // 恢复上次保存的排序
     const savedOrder = getSavedOrder(id);
-    if (savedOrder.length === currentWords.length) {
-      const orderMap = {};
-      currentWords.forEach(w => { orderMap[w.word] = w; });
-      currentWords = savedOrder.map(word => orderMap[word]).filter(Boolean);
+    if (savedOrder.length === currentWords.length && new Set(savedOrder).size === currentWords.length) {
+      const orderMap = new Map(currentWords.map(w => [w.word, w]));
+      if (savedOrder.every(word => orderMap.has(word))) {
+        currentWords = savedOrder.map(word => orderMap.get(word));
+      }
     }
   }
 
