@@ -1,94 +1,140 @@
-// ============================================================
-// app.js — 应用入口：全局状态、页面切换、事件绑定、初始化
-// ============================================================
-
-// 全局变量
+// 页面共享状态
 let currentWordbook = null;
 let currentWords = [];
-let selectedFile = null;
+let toastTimer;
 
-// 自定义词库和笔记始终作为纯文本显示。
-function escapeHTML(value) {
-  const node = document.createElement('span');
-  node.textContent = value;
-  return node.innerHTML.replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+function byId(id) {
+  return document.getElementById(id);
 }
 
-// 显示提示
+function icon(name) {
+  return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+}
+
+// 词库、文件名和笔记只作为纯文本展示。
+function escapeHTML(text) {
+  return String(text ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}
+
 function showToast(message) {
-  const existing = document.querySelector('.toast');
-  if (existing) existing.remove();
-
-  const toast = document.createElement('div');
-  toast.className = 'toast';
-  toast.setAttribute('role', 'status');
-  toast.setAttribute('aria-live', 'polite');
+  const toast = byId('toast');
+  clearTimeout(toastTimer);
   toast.textContent = message;
-  document.body.appendChild(toast);
-
-  setTimeout(() => toast.classList.add('show'), 10);
-  setTimeout(() => {
-    toast.classList.remove('show');
-    setTimeout(() => toast.remove(), 300);
-  }, 3000);
+  toast.classList.add('show');
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
 }
 
-// 返回
-function goBack() {
-  // 保存滚动位置和单词排序
-  if (currentWordbook) {
-    const wordList = document.getElementById('wordList');
-    saveScrollPos(currentWordbook.id, wordList.scrollTop);
-    saveWordOrder(currentWordbook.id);
-  }
-
-  document.getElementById('learningPage').style.display = 'none';
-  document.getElementById('importPage').style.display = 'none';
-  document.getElementById('mainPage').style.display = 'block';
-  document.getElementById('searchInput').value = '';
-  currentWordbook = null;
-  currentWords = [];
-  loadWordbooks();
-  loadStats();
-}
-
-// 初始化
-function init() {
-  migrateLegacyData();
-  loadWordbooks();
-  loadStats();
-}
-
-// 使用事件委托处理点击
-document.addEventListener('DOMContentLoaded', function() {
-  const wordList = document.getElementById('wordList');
-
-  wordList.addEventListener('click', function(e) {
-    // 忽略注释区域的点击
-    if (e.target.closest('.note-area')) return;
-
-    // 处理音频按钮
-    if (e.target.closest('.audio-btn')) {
-      const word = e.target.closest('.audio-btn').dataset.word;
-      playAudio(word, e);
-      return;
-    }
-
-    // 处理标记按钮
-    if (e.target.closest('.mark-btn')) {
-      const index = parseInt(e.target.closest('.mark-btn').dataset.index);
-      markFamiliar(index, e);
-      return;
-    }
-
-    // 处理单词项点击（显示/隐藏中文）
-    const wordItem = e.target.closest('.word-item');
-    if (wordItem) {
-      const index = parseInt(wordItem.dataset.index);
-      toggleMeaning(index);
-    }
+function confirmAction(title, description, action) {
+  const dialog = byId('confirmDialog');
+  byId('confirmTitle').textContent = title;
+  byId('confirmDescription').textContent = description;
+  byId('confirmBtn').textContent = action;
+  dialog.returnValue = '';
+  return new Promise(resolve => {
+    dialog.onclose = () => resolve(dialog.returnValue === 'confirm');
+    dialog.showModal();
   });
+}
+
+function applyTheme() {
+  const dark = getStorageJSON('wr_theme', 'light') === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const button = byId('themeBtn');
+  button.innerHTML = icon(dark ? 'sun' : 'moon');
+  button.title = dark ? '切换到浅色模式' : '切换到深色模式';
+  button.setAttribute('aria-label', button.title);
+}
+
+function openBook(id) {
+  location.hash = 'study/' + id;
+}
+
+// 以网址片段区分页面，浏览器的返回、前进和刷新都能回到相应视图。
+async function renderPage() {
+  document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+  if (currentWordbook) {
+    rememberScroll();
+    window.speechSynthesis?.cancel();
+    byId('wordList').replaceChildren();
+    currentWordbook = null;
+    currentWords = [];
+  }
+  const route = location.hash;
+  const id = route.startsWith('#study/') ? route.slice(7) : '';
+  const records = route === '#records';
+  byId('mainPage').hidden = records || !!id;
+  byId('recordsPage').hidden = !records;
+  byId('learningPage').hidden = !id;
+  document.body.classList.toggle('studying', !!id);
+  byId(records ? 'recordsLink' : 'homeLink').setAttribute('aria-current', 'page');
+  byId(records ? 'homeLink' : 'recordsLink').removeAttribute('aria-current');
+  window.scrollTo(0, 0);
+
+  if (id) {
+    byId('learningTitle').textContent = '正在加载词库…';
+    byId('learningPage').setAttribute('aria-busy', 'true');
+    let book;
+    try {
+      book = id.startsWith('custom_') ? getCustomBook(id) : await loadBuiltinWordbook(id);
+    } catch {
+      showToast('无法加载词库，请检查网络后重试');
+    }
+    if (route !== location.hash) return;
+    byId('learningPage').removeAttribute('aria-busy');
+    if (!book) {
+      location.replace('#home');
+      return;
+    }
+    document.title = `${book.name} · 词漫游`;
+    selectWordbook(book);
+  } else if (records) {
+    document.title = '学习记录 · 词漫游';
+    renderRecords();
+  } else {
+    document.title = '词漫游 WordRoam · 浏览式背单词';
+    loadWordbooks();
+    loadStats();
+  }
+}
+
+byId('themeBtn').onclick = () => {
+  setStorageJSON('wr_theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  applyTheme();
+};
+byId('backupBtn').onclick = () => byId('backupDialog').showModal();
+byId('tempExport').onclick = byId('exportBtn').onclick = () => {
+  if (currentWordbook) rememberScroll();
+  byId('backupDialog').close();
+  exportBackup();
+};
+byId('restoreBtn').onclick = () => byId('backupInput').click();
+byId('backupInput').onchange = event => {
+  byId('backupDialog').close();
+  importBackup(event);
+};
+document.querySelectorAll('[data-close]').forEach(button => {
+  button.onclick = () => button.closest('dialog').close();
+});
+document.querySelectorAll('dialog').forEach(dialog => {
+  dialog.onclick = e => {
+    if (e.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+      dialog.close();
+    }
+  };
+});
+history.scrollRestoration = 'manual';
+window.addEventListener('hashchange', renderPage);
+window.addEventListener('pagehide', rememberScroll);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) rememberScroll();
+  else if (!byId('mainPage').hidden) loadStats();
 });
 
-// 初始化
-init();
+migrateLegacyData();
+applyTheme();
+initWordbooks();
+initStudy();
+renderPage();

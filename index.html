@@ -2,124 +2,195 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>词漫游 word-roam - 浏览式背单词</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>词漫游 WordRoam · 浏览式背单词</title>
+  <meta name="description" content="在词漫游浏览英语单词，点按查看释义、听发音、写笔记。内置高考、四六级、考研、雅思、托福词库，支持自定义词表和本地备份。">
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
   <link rel="stylesheet" href="css/style.css">
+  <script src="data/wordbooks.js" defer></script>
+  <script src="js/storage.js" defer></script>
+  <script src="js/wordbook.js" defer></script>
+  <script src="js/study.js" defer></script>
+  <script src="js/speech.js" defer></script>
+  <script src="js/app.js" defer></script>
 </head>
 <body>
-  <div class="container">
-    <!-- 主页 -->
-    <div id="mainPage">
-      <!-- 头部 -->
-      <div class="header">
-        <h1>词漫游</h1>
-        <p>word-roam · 浏览式背单词 · 点击显示中文 · 颜色标记熟悉度</p>
-      </div>
-
-      <!-- 统计卡片 -->
-      <div class="stats">
-        <div class="stat-card">
-          <div class="stat-number" id="todayWords">0</div>
-          <div class="stat-label">今日学习</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-number" id="totalWords">0</div>
-          <div class="stat-label">累计单词</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-number" id="streak">0</div>
-          <div class="stat-label">连续天数</div>
-        </div>
-      </div>
-
-      <!-- 词库选择 -->
-      <div class="wordbook-section">
-        <div class="section-title">选择词库</div>
-        <div class="wordbook-grid" id="wordbookGrid">
-          <!-- 动态生成 -->
-        </div>
-      </div>
-
-      <!-- 导入按钮 -->
-      <div class="import-section">
-        <button class="btn btn-primary" style="width: 100%;" onclick="showImportPage()">+ 导入词库</button>
-      </div>
-
-      <!-- 数据备份 -->
-      <div class="import-section">
-        <div class="section-title">数据备份</div>
-        <div style="display: flex; gap: 10px;">
-          <button class="btn btn-primary" style="flex: 1;" onclick="exportBackup()">导出备份</button>
-          <button class="btn btn-secondary" style="flex: 1;" onclick="document.getElementById('backupInput').click()">导入备份</button>
-        </div>
-        <input type="file" id="backupInput" accept=".json" class="sr-only" onchange="importBackup(event)">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-books" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16m4-15 4-1 4 15-4 1zM4 8h5m-5 9h5"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16M6 16v-5m6 5V4m6 12V8"/></symbol>
+    <symbol id="i-backup" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3.5"/><path d="M4 5.5v13c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5v-13M4 12c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.1a9.1 9.1 0 1 0 11 11.1Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6m-9 3 9-9M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 6h11M3 11h8m-8 5h5m9-8v12m-4-4 4 4 4-4"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10A9 9 0 1 1 4 16"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15zM14 20h7"/></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8.5a5 5 0 0 1 0 7m2.8-10a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-bin" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-9 0 1 15h10l1-15m-8 4v7m4-7v7"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2Zm0 0v15"/></symbol>
+  </svg>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#home" aria-label="词漫游首页">
+        <img src="assets/mark.svg" width="41" height="41" alt="">词漫游<span>WordRoam</span>
+      </a>
+      <nav aria-label="主导航">
+        <a href="#home" id="homeLink" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-books"/></svg>词库首页</a>
+        <a href="#records" id="recordsLink"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg>学习记录</a>
+      </nav>
+      <div class="header-actions">
+        <button id="backupBtn" aria-label="数据备份"><svg class="icon" aria-hidden="true"><use href="#i-backup"/></svg><span>数据备份</span></button>
+        <button id="themeBtn" class="icon-btn" aria-label="切换到深色模式" title="切换到深色模式"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
       </div>
     </div>
-
-    <!-- 学习页面 -->
-    <div id="learningPage" class="sub-page">
-      <div class="page-header">
-        <button class="back-btn" onclick="goBack()">←</button>
-        <div class="page-title" id="learningTitle">学习中...</div>
-        <div class="page-meta">
-          <span id="roundInfo" style="margin-right: 12px; font-size: 13px; color: #94a3b8;"></span>
-          <span id="learningProgress">0/0</span>
-        </div>
-      </div>
-
-      <div class="search-bar">
-        <label for="searchInput" class="sr-only">搜索单词或释义</label>
-        <input type="text" class="search-input" id="searchInput" placeholder="搜索单词或释义..." oninput="filterWords()">
-      </div>
-
-      <div class="word-list" id="wordList">
-        <!-- 动态生成 -->
-      </div>
-
-      <div class="bottom-bar">
-        <button class="btn btn-secondary" onclick="resortWords()">📊 重新排序</button>
-        <button class="btn btn-secondary" onclick="resetProgress()">🔄 重置进度</button>
-      </div>
-    </div>
-
-    <!-- 导入页面 -->
-    <div id="importPage" class="sub-page">
-      <div class="page-header">
-        <button class="back-btn" onclick="goBack()">←</button>
-        <div class="page-title">导入词库</div>
-      </div>
-
-      <label class="file-upload" for="fileInput">
-        <div class="file-upload-icon">📁</div>
-        <div class="file-upload-text">点击选择文件</div>
-        <div class="file-upload-hint">支持 .txt 和 .csv 格式</div>
-        <input type="file" id="fileInput" accept=".txt,.csv" class="sr-only" onchange="handleFileSelect(event)">
-      </label>
-      <div class="form-group" style="margin-top: 16px;">
-        <label class="form-label">词库名称</label>
-        <input type="text" class="form-input" id="fileName" placeholder="请输入词库名称">
-      </div>
-      <button class="btn btn-primary" style="width: 100%;" onclick="importFromFile(this)">导入词库</button>
-    </div>
+  </header>
+  <div id="storageNotice" role="alert" hidden>
+    浏览器无法保存进度，刷新前请导出备份。
+    <button id="tempExport">导出备份</button>
   </div>
+  <main class="container">
+    <section id="mainPage" aria-label="词库首页">
+      <div class="hero">
+        <img class="hero-art" src="assets/roam.webp" alt="" fetchpriority="high">
+        <div class="hero-content">
+          <h1><span id="greeting">今天学点什么？</span><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg></h1>
+          <dl class="stats">
+            <div><dt>今日学习</dt><dd><strong id="todayWords">0</strong> 词</dd></div>
+            <div><dt>累计学习</dt><dd><strong id="totalWords">0</strong> 词</dd></div>
+            <div><dt>连续学习</dt><dd><strong id="streak">0</strong> 天</dd></div>
+          </dl>
+          <div class="resume">
+            <button class="btn primary" id="startBtn"><span>开始学习</span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button>
+            <label class="book-picker">
+              <span id="selectedName"></span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+              <select id="bookSelect" aria-label="切换学习词库"></select>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="section-heading">
+        <h2>我的词库<span class="count" id="bookCount"></span></h2>
+        <button class="btn outline" id="importBtn"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>导入词库</button>
+      </div>
+      <div class="wordbook-grid" id="wordbookGrid"></div>
+    </section>
 
-  <!-- 页脚 -->
-  <footer class="footer">
-    词漫游 word-roam · 开源 · MIT License · 数据仅保存在你的浏览器本地
+    <section id="recordsPage" aria-labelledby="recordsTitle" hidden>
+      <div class="section-heading">
+        <h1 id="recordsTitle">学习记录</h1>
+        <a href="#home" class="text-link">返回词库<svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></a>
+      </div>
+      <div class="chart-panel">
+        <div class="chart-title">
+          <h2>每日学习量</h2>
+          <select id="chartRange" aria-label="统计时间范围">
+            <option value="7">近 7 天</option><option value="30">近 30 天</option>
+          </select>
+        </div>
+        <p id="recordSummary"></p>
+        <div id="dailyChart" class="daily-chart"></div>
+      </div>
+      <h2>各词库进度</h2>
+      <div id="bookRecords"></div>
+    </section>
+
+    <section id="learningPage" aria-labelledby="learningTitle" hidden>
+      <div class="study-heading">
+        <a class="icon-btn back-btn" id="backBtn" href="#home" aria-label="返回词库"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></a>
+        <div class="study-title">
+          <h1 id="learningTitle">正在加载词库…</h1>
+          <span id="roundInfo"></span>
+        </div>
+        <div class="study-progress">
+          <div>本轮已学 <strong id="learningProgress"></strong></div>
+          <progress id="studyBar" value="0" max="1" aria-label="本轮学习进度"></progress>
+        </div>
+      </div>
+      <div class="study-tools">
+        <div class="search">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="search" id="searchInput" placeholder="搜索单词、释义或笔记" aria-label="搜索单词、释义或笔记" autocomplete="off" spellcheck="false">
+          <kbd>/</kbd>
+        </div>
+        <label class="sort-select">
+          <svg class="icon" aria-hidden="true"><use href="#i-sort"/></svg>
+          <select id="sortOrder" aria-label="单词排序">
+            <option value="default">词库顺序</option>
+            <option value="weak">不熟优先</option>
+            <option value="alpha">字母顺序</option>
+            <option value="saved" hidden>上次排序</option>
+          </select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+        </label>
+        <button class="icon-btn reset" id="resetBtn" title="重置本词库进度" aria-label="重置本词库进度"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+      </div>
+      <div class="filters" id="studyFilters" role="group" aria-label="筛选单词">
+        <button data-filter="all" aria-pressed="true">全部</button>
+        <button data-filter="new" aria-pressed="false">未学</button>
+        <button data-filter="review" aria-pressed="false">待巩固</button>
+        <button data-filter="known" aria-pressed="false">已掌握</button>
+        <button data-filter="notes" aria-pressed="false">有笔记</button>
+        <span id="resultCount" aria-live="polite"></span>
+      </div>
+      <div class="word-list" id="wordList" tabindex="0" role="region" aria-label="单词列表"></div>
+    </section>
+  </main>
+  <footer class="container footer">
+    <span><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>学习数据仅保存在当前浏览器</span>
+    <a href="https://github.com/admin-z-user/word-roam" target="_blank" rel="noopener noreferrer">GitHub 开源项目<svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></a>
   </footer>
 
-  <!-- 按依赖顺序加载：词库数据 → 存储 → 主页 → 学习页 → 发音 → 入口 -->
-  <script src="data/wordbooks.js"></script>
-  <script src="data/gaokao.js"></script>
-  <script src="data/cet4.js"></script>
-  <script src="data/cet6.js"></script>
-  <script src="data/kaoyan.js"></script>
-  <script src="data/ielts.js"></script>
-  <script src="data/toefl.js"></script>
-  <script src="js/storage.js"></script>
-  <script src="js/wordbook.js"></script>
-  <script src="js/study.js"></script>
-  <script src="js/speech.js"></script>
-  <script src="js/app.js"></script>
+  <dialog id="importDialog" aria-labelledby="importTitle">
+    <form id="importForm">
+      <div class="dialog-title">
+        <h2 id="importTitle">导入词库</h2>
+        <button class="icon-btn" type="button" data-close aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="file-upload" id="dropZone">
+        <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><strong id="fileLabel">选择文件或拖放到这里</strong>
+        <span id="fileHint">支持 UTF-8 编码的 TXT 和 CSV 文件</span>
+        <input type="file" id="fileInput" accept=".txt,.csv" aria-label="选择词库文件">
+      </label>
+      <p class="form-hint">每行一个词条。TXT 用空格或制表符分隔单词和释义，CSV 用逗号分隔。</p>
+      <div id="filePreview" class="example">wander 漫游，闲逛<br>explore 探索，探寻</div>
+      <label class="form-label" for="fileName">词库名称</label>
+      <input type="text" class="form-input" id="fileName" placeholder="输入词库名称" required>
+      <p id="fileError" class="error" role="alert"></p>
+      <button class="btn primary wide" id="createBtn" disabled>导入词库</button>
+    </form>
+  </dialog>
+
+  <dialog id="backupDialog" aria-labelledby="backupTitle">
+    <div class="dialog-title">
+      <h2 id="backupTitle">数据备份</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <p class="form-hint">更换设备或清除浏览器数据前，请先导出备份。备份包含学习进度、记录、笔记和自定义词库。</p>
+    <button class="backup-option" id="exportBtn"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>导出备份<small>保存为 JSON 文件</small></span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+    <button class="backup-option" id="restoreBtn"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><span>导入备份<small>从 JSON 文件恢复，会覆盖当前数据</small></span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+    <input type="file" id="backupInput" accept=".json" hidden>
+  </dialog>
+
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmDescription">
+    <form method="dialog">
+      <h2 id="confirmTitle"></h2>
+      <p class="form-hint" id="confirmDescription"></p>
+      <div class="confirm-actions">
+        <button class="btn" value="cancel" autofocus>取消</button>
+        <button class="btn danger" id="confirmBtn" value="confirm">确定</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

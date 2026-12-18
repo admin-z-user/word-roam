@@ -5,7 +5,7 @@
 // 存储结构（v2，键名均带 wr_ 前缀）：
 //   wr_progress_${id}       { [word]: { familiarity, clickCount, note } } 按词库聚合的学习进度
 //   wr_order_${id}          [word, ...]   当前单词排序
-//   wr_scroll_${id}         number        学习页滚动位置
+//   wr_scroll_${id}         { word, offset } 学习页位置，兼容旧像素数
 //   wr_round_complete_${id} 'true'        本轮已完成标记
 //   wr_rounds_${id}         number        累计完成轮数
 //   wr_custom_wordbooks     [词库对象]    自定义词库
@@ -14,28 +14,61 @@
 //   wr_today_set_${date}    [key, ...]    今日学习去重集合
 //   wr_streak               number        连续天数
 //   wr_last_date            string        最后学习日期
+//   wr_last_book / wr_theme JSON          最近打开的词库 / 显示主题
 //   wr_migrated             'v2'          旧版分散存储已迁移
 // ============================================================
 
 const WR_PROGRESS_PREFIX = 'wr_progress_';
 
-// localStorage 工具函数
+// 隐私设置或容量限制可能让本地存储不可用。临时模式仍可导出本页进度。
+let storage;
+function useTemporaryStorage() {
+  const memory = Object.create({
+    getItem(key) { return this[key] ?? null; },
+    setItem(key, value) { this[key] = String(value); },
+    removeItem(key) { delete this[key]; }
+  });
+  if (storage) {
+    for (const key of Object.keys(storage)) {
+      if (key.startsWith('wr_')) memory.setItem(key, storage.getItem(key));
+    }
+  }
+  storage = memory;
+  document.getElementById('storageNotice').hidden = false;
+}
+
+try {
+  storage = localStorage;
+} catch {
+  useTemporaryStorage();
+}
+
+function writeItem(key, value) {
+  try {
+    storage.setItem(key, value);
+  } catch (error) {
+    if (error.name !== 'QuotaExceededError' && error.name !== 'SecurityError') throw error;
+    useTemporaryStorage();
+    storage.setItem(key, value);
+  }
+}
+
 function getStorageJSON(key, defaultValue = []) {
-  const raw = localStorage.getItem(key);
+  const raw = storage.getItem(key);
   if (raw === null) return defaultValue;
   try { return JSON.parse(raw) ?? defaultValue; }
   catch { return defaultValue; }
 }
 function getStorageInt(key, defaultValue = 0) {
-  const raw = localStorage.getItem(key);
+  const raw = storage.getItem(key);
   const value = Number.parseInt(raw, 10);
   return Number.isSafeInteger(value) ? value : defaultValue;
 }
 function setStorageJSON(key, value) {
-  localStorage.setItem(key, JSON.stringify(value));
+  writeItem(key, JSON.stringify(value));
 }
 function setStorageInt(key, value) {
-  localStorage.setItem(key, String(value));
+  writeItem(key, String(value));
 }
 
 // ------------------------------------------------------------
@@ -115,13 +148,13 @@ function getSavedOrder(id) {
 }
 
 function isRoundComplete(id) {
-  return localStorage.getItem(`wr_round_complete_${id}`) === 'true';
+  return storage.getItem(`wr_round_complete_${id}`) === 'true';
 }
 function setRoundComplete(id) {
-  localStorage.setItem(`wr_round_complete_${id}`, 'true');
+  writeItem(`wr_round_complete_${id}`, 'true');
 }
 function clearRoundComplete(id) {
-  localStorage.removeItem(`wr_round_complete_${id}`);
+  storage.removeItem(`wr_round_complete_${id}`);
 }
 function getRoundCount(id) {
   return getStorageInt(`wr_rounds_${id}`);
@@ -131,10 +164,10 @@ function setRoundCount(id, n) {
 }
 
 function getScrollPos(id) {
-  return getStorageInt(`wr_scroll_${id}`);
+  return getStorageJSON(`wr_scroll_${id}`, 0);
 }
 function saveScrollPos(id, pos) {
-  setStorageInt(`wr_scroll_${id}`, pos);
+  setStorageJSON(`wr_scroll_${id}`, pos);
 }
 
 // ------------------------------------------------------------
@@ -144,15 +177,44 @@ function saveScrollPos(id, pos) {
 function getCustomWordbooks() {
   return getStorageJSON('wr_custom_wordbooks', []);
 }
+function getCustomBook(id) {
+  const book = getCustomWordbooks().find(item => item.id === id);
+  if (!book) return;
+  // 旧版重复行共用进度。学习时按拼写去重，保留原始导入内容以便备份。
+  const unique = new Map();
+  for (const word of book.words) {
+    if (!unique.has(word.word)) unique.set(word.word, word);
+  }
+  return { ...book, words: [...unique.values()] };
+}
 function saveCustomWordbooks(list) {
-  setStorageJSON('wr_custom_wordbooks', list);
+  storage.setItem('wr_custom_wordbooks', JSON.stringify(list));
 }
 
 // 清除某词库的全部学习数据（删除词库 / 重置进度时用）
 function clearWordbookStudyData(id) {
   ['wr_progress_', 'wr_order_', 'wr_scroll_', 'wr_round_complete_', 'wr_rounds_'].forEach(prefix =>
-    localStorage.removeItem(prefix + id));
+    storage.removeItem(prefix + id));
   invalidateProgress(id);
+}
+
+function removeCustomBookStats(id) {
+  const studied = getStorageJSON('wr_studied', {});
+  const prefix = id + '_';
+  for (const key of Object.keys(studied)) {
+    if (key.startsWith(prefix)) delete studied[key];
+  }
+  setStorageJSON('wr_studied', studied);
+  for (const key of Object.keys(storage)) {
+    if (!key.startsWith('wr_today_set_')) continue;
+    const words = getStorageJSON(key);
+    const kept = words.filter(word => !word.startsWith(prefix));
+    if (kept.length !== words.length) {
+      setStorageJSON(key, kept);
+      setStorageInt(key.replace('wr_today_set_', 'wr_today_'), kept.length);
+    }
+  }
+  if (getStorageJSON('wr_last_book') === id) storage.removeItem('wr_last_book');
 }
 
 // ------------------------------------------------------------
@@ -170,13 +232,13 @@ function countUniqueWord(wordbookId, word) {
   setStorageJSON(setKey, todaySet);
   setStorageInt(`wr_today_${today}`, todaySet.length);
 
-  const lastDate = localStorage.getItem('wr_last_date');
+  const lastDate = storage.getItem('wr_last_date');
   if (lastDate !== today) {
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     const streak = lastDate === yesterday.toDateString() ? getStorageInt('wr_streak') + 1 : 1;
     setStorageInt('wr_streak', streak);
-    localStorage.setItem('wr_last_date', today);
+    writeItem('wr_last_date', today);
   }
 
   const studied = getStorageJSON('wr_studied', {});
@@ -196,13 +258,18 @@ function updateFamiliarity(wordbookId, word) {
 
 // 加载统计
 function loadStats() {
-  const today = new Date().toDateString();
+  const now = new Date();
+  const hour = now.getHours();
+  const greeting = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+  byId('greeting').textContent = `${greeting}，今天学点什么？`;
+  byId('greeting').nextElementSibling.querySelector('use').setAttribute('href', hour >= 18 || hour < 6 ? '#i-moon' : '#i-sun');
+  const today = now.toDateString();
   const todayWords = getStorageInt(`wr_today_${today}`);
   const totalWords = Object.keys(getStorageJSON('wr_studied', {})).length;
   let streak = getStorageInt('wr_streak');
 
   // 检查连续天数是否过期（超过昨天则重置为0）
-  const lastDate = localStorage.getItem('wr_last_date');
+  const lastDate = storage.getItem('wr_last_date');
   if (lastDate) {
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
@@ -212,9 +279,10 @@ function loadStats() {
     }
   }
 
-  document.getElementById('todayWords').textContent = todayWords;
-  document.getElementById('totalWords').textContent = totalWords;
-  document.getElementById('streak').textContent = streak;
+  byId('todayWords').textContent = todayWords.toLocaleString();
+  byId('totalWords').textContent = totalWords.toLocaleString();
+  byId('streak').textContent = streak;
+  document.querySelector('.stats').classList.toggle('compact', todayWords > 999 || totalWords > 9999 || streak > 999);
 }
 
 // ------------------------------------------------------------
@@ -222,12 +290,12 @@ function loadStats() {
 // ------------------------------------------------------------
 
 function migrateLegacyData() {
-  if (localStorage.getItem('wr_migrated') === 'v2') return;
+  if (storage.getItem('wr_migrated') === 'v2') return;
 
   // 只处理实际存在的旧键，首次打开不再遍历全部词条。
   const customWordbooks = getStorageJSON('customWordbooks', []);
-  const allWordbooks = [...builtinWordbooks, ...customWordbooks];
-  const oldKeys = Object.keys(localStorage).filter(key => {
+  const allWordbooks = [...builtinCatalog, ...customWordbooks];
+  const oldKeys = Object.keys(storage).filter(key => {
     const [field, ...parts] = key.split('_');
     const suffix = parts.join('_');
     if (['familiarity', 'clickCount', 'note'].includes(field)) {
@@ -239,7 +307,7 @@ function migrateLegacyData() {
     return /^(todayWords_|todayUniqueWords_|customWordbooks$|studiedWords$|totalWords$|streak$|lastStudyDate$)/.test(key);
   });
   if (!oldKeys.length) {
-    localStorage.setItem('wr_migrated', 'v2');
+    writeItem('wr_migrated', 'v2');
     return;
   }
 
@@ -254,18 +322,18 @@ function migrateLegacyData() {
       if (!['familiarity', 'clickCount', 'note'].includes(field) || !key.startsWith(prefix)) return;
       const word = key.slice(prefix.length);
       const entry = progress[word] ??= { familiarity: 50, clickCount: 0, note: '' };
-      entry[field] = field === 'note' ? localStorage.getItem(key) : getStorageInt(key, entry[field]);
+      entry[field] = field === 'note' ? storage.getItem(key) : getStorageInt(key, entry[field]);
     });
     if (Object.keys(progress).length) saveProgress(id);
 
     // 词库级数据
     const order = getStorageJSON(`wordOrder_${id}`, []);
-    if (order.length === book.words.length) setStorageJSON(`wr_order_${id}`, order);
+    if (order.length === (book.total ?? book.words.length)) setStorageJSON(`wr_order_${id}`, order);
 
     const scroll = getStorageInt(`scrollPos_${id}`, 0);
     if (scroll > 0) setStorageInt(`wr_scroll_${id}`, scroll);
 
-    if (localStorage.getItem(`roundComplete_${id}`) === 'true') setRoundComplete(id);
+    if (storage.getItem(`roundComplete_${id}`) === 'true') setRoundComplete(id);
 
     const rounds = getStorageInt(`roundCount_${id}`, 0);
     if (rounds > 0) setRoundCount(id, rounds);
@@ -290,13 +358,13 @@ function migrateLegacyData() {
   const streak = getStorageInt('streak', 0);
   if (streak > 0) setStorageInt('wr_streak', streak);
 
-  const lastDate = localStorage.getItem('lastStudyDate');
-  if (lastDate) localStorage.setItem('wr_last_date', lastDate);
+  const lastDate = storage.getItem('lastStudyDate');
+  if (lastDate) writeItem('wr_last_date', lastDate);
 
-  if (customWordbooks.length) saveCustomWordbooks(customWordbooks);
+  if (customWordbooks.length) setStorageJSON('wr_custom_wordbooks', customWordbooks);
 
-  localStorage.setItem('wr_migrated', 'v2');
-  oldKeys.forEach(key => localStorage.removeItem(key));
+  writeItem('wr_migrated', 'v2');
+  oldKeys.forEach(key => storage.removeItem(key));
   invalidateProgress();
 }
 
@@ -311,10 +379,9 @@ function collectBackupData() {
     exportedAt: new Date().toISOString(),
     storage: {}
   };
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
+  for (const key of Object.keys(storage)) {
     if (key.startsWith('wr_')) {
-      data.storage[key] = localStorage.getItem(key);
+      data.storage[key] = storage.getItem(key);
     }
   }
   return data;
@@ -344,8 +411,12 @@ function isValidBackup(data) {
       if (key === 'wr_migrated') return true;
       if (key === 'wr_last_date') return Number.isFinite(Date.parse(raw));
       if (key.startsWith('wr_round_complete_')) return raw === 'true';
-      if (key.startsWith('wr_scroll_')) return raw !== '' && Number.isFinite(+raw) && +raw >= 0;
       const value = JSON.parse(raw);
+      if (key.startsWith('wr_scroll_')) {
+        return Number.isFinite(value) || (isRecord(value) && isText(value.word) && Number.isFinite(value.offset));
+      }
+      if (key === 'wr_theme') return value === 'light' || value === 'dark';
+      if (key === 'wr_last_book') return isText(value);
       if (key === 'wr_custom_wordbooks') {
         return Array.isArray(value) && value.every(book =>
           book?.type === 'custom' && isText(book.id) && /^custom_[\w-]+$/.test(book.id) &&
@@ -372,8 +443,8 @@ function applyBackupData(data) {
   if (!isValidBackup(data)) return false;
   const original = collectBackupData().storage;
   function replaceStorage(next) {
-    Object.keys(localStorage).filter(key => key.startsWith('wr_')).forEach(key => localStorage.removeItem(key));
-    Object.entries(next).forEach(([key, raw]) => localStorage.setItem(key, raw));
+    Object.keys(storage).filter(key => key.startsWith('wr_')).forEach(key => storage.removeItem(key));
+    Object.entries(next).forEach(([key, raw]) => storage.setItem(key, raw));
   }
   try {
     replaceStorage(data.storage);
@@ -400,12 +471,17 @@ async function importBackup(event) {
     showToast('备份内容不完整或版本不兼容，当前数据已保留');
     return;
   }
-  if (!confirm('恢复备份将覆盖当前进度、笔记和自定义词库。确定继续吗？')) return;
+  if (!await confirmAction('恢复备份？', '当前进度、笔记和自定义词库将被备份内容覆盖。此操作无法撤销。', '恢复备份')) return;
   if (!applyBackupData(data)) {
     showToast('恢复失败，请检查浏览器剩余空间。原数据已保留');
     return;
   }
-  loadWordbooks();
-  loadStats();
+  // 不把恢复前的学习位置写回刚恢复的备份。
+  currentWordbook = null;
+  currentWords = [];
+  byId('wordList').replaceChildren();
+  applyTheme();
+  if (location.hash === '#home') renderPage();
+  else location.replace('#home');
   showToast('备份已恢复');
 }
